@@ -11,6 +11,9 @@ bool parseRaces(JsonVariantConst root, AppData& d);
 bool parseDriverStandings(JsonVariantConst root, AppData& d);
 bool parseConstructorStandings(JsonVariantConst root, AppData& d);
 bool parseLastResults(JsonVariantConst root, AppData& d);
+// drivers/v1/<CODE>.bin -> photo, or nullptr if the file isn't a valid one
+std::shared_ptr<const DriverPhoto> parseDriverPhoto(const std::string& code, const uint8_t* data, size_t len);
+static const size_t PHOTO_MAX_BYTES = 12 + 120 * 120 * 3;   // largest photo accepted
 
 // helpers shared with the UI
 time_t ukMidnight(int y, int m, int d);          // needs TZ set (setenv/tzset)

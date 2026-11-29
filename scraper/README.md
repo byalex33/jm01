@@ -81,6 +81,40 @@ Claude to add for you). The manual steps below are the same thing by hand.
    ```
    It runs **daily** (not weekly) because draws appear only days before an event.
 
+## F1 driver photos
+
+`driver_photos.py` keeps `drivers/v1/` in this repo up to date with the official
+F1 headshots. It fetches formula1.com/en/drivers with
+[Scrapling](https://github.com/D4Vinci/Scrapling), matches each driver card to a
+Jolpica code (VER, HAM, ...), crops a head-and-shoulders square and writes:
+
+| File | Used by |
+|---|---|
+| `drivers/v1/<CODE>.png` | the settings page at jm01.local (96x96, the phone loads it from GitHub) |
+| `drivers/v1/<CODE>.bin` | the "His driver" face (80x80 RGB565 + alpha, circle-masked, ~19 KB) |
+| `drivers/v1/index.json` | which codes have a photo |
+
+```bash
+python driver_photos.py --dry-run      # live, writes to a temp folder only
+python driver_photos.py                # live, writes ../drivers/v1
+python driver_photos.py --publish      # live, commits + pushes if any photo changed
+```
+
+- It needs Scrapling and Pillow (`requirements.txt`, Python 3.10+). On the Pi,
+  `setup-pi.sh` puts them in a venv at `scraper/.venv`; re-run it once to add
+  photos to an existing install.
+- The timer runs it every day after the schedule. A photo failure never stops the
+  schedule update.
+- It fails closed: if fewer than 15 drivers match (the page changed), or any image
+  fails to load, nothing is written and the old photos stay.
+- The output is byte-identical between runs, so it only commits when F1 changes a
+  photo (a driver moves team, a new driver joins).
+- A driver with no photo (a reserve, or the page is down) just shows without one:
+  the settings page shows his code in the circle, and the face uses the
+  original text-only layout.
+- The photos are F1's. The repo is public, so they're republished there; take
+  `drivers/` out and stop the step if that becomes a problem.
+
 ## Check it without the board
 
 The firmware ships a PC renderer that runs the real parsers and drawing code:
@@ -91,7 +125,7 @@ pio pkg install -g -t platformio/toolchain-gccmingw32
 bash ../test_native/build.sh ../.pio/libdeps/jm01/lvgl ../.pio/libdeps/jm01/ArduinoJson/src ../build_native
 export PATH=~/.platformio/packages/toolchain-gccmingw32/bin:$PATH
 python generate.py --out /tmp/schedule.json
-../build_native/jm01_native.exe ../test_native/data /tmp/schedule.json ../renders HAM
+../build_native/jm01_native.exe ../test_native/data /tmp/schedule.json ../renders HAM ../drivers/v1/HAM.bin
 python ../test_native/sheet.py ../renders faces.png     # faces.png is a sheet of every screen
 ```
 

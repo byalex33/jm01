@@ -192,3 +192,15 @@ uint32_t teamColour(const std::string& id) {
   for (auto& m : map) if (id == m.id) return m.c;
   return 0x8B95A5;
 }
+
+// ---- driver photo (.bin from scraper/driver_photos.py) ----
+// 12-byte header: "JMIM", u16 width, u16 height, u8 format (1 = RGB565 + A8), 3 spare
+std::shared_ptr<const DriverPhoto> parseDriverPhoto(const std::string& code, const uint8_t* data, size_t len) {
+  if (!data || len < 12 || len > PHOTO_MAX_BYTES || memcmp(data, "JMIM", 4) != 0 || data[8] != 1) return nullptr;
+  int w = data[4] | (data[5] << 8), h = data[6] | (data[7] << 8);
+  if (w < 16 || h < 16 || w > 120 || h > 120 || len != 12 + (size_t)w * h * 3) return nullptr;
+  auto p = std::make_shared<DriverPhoto>();
+  p->code = code; p->w = w; p->h = h;
+  p->px.assign(data + 12, data + len);
+  return p;
+}

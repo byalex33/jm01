@@ -7,3 +7,4 @@ renders_*/
 faces.png
 __pycache__/
 scraper/schedule_test.json
+scraper/.venv/

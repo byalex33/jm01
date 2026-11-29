@@ -89,11 +89,41 @@ static void arcDeg(int r, int a0, int a1, uint32_t col, int w, int cx = 120, int
 static void ring(int r, float frac, uint32_t col, int w) {
   arcDeg(r, 0, 360, C::faint, w);
   if (frac > 0.003f) {
-    if (frac > 1) frac = 1;
+    if (frac >= 0.999f) { arcDeg(r, 0, 360, col, w); return; }   // 270->270 would draw nothing
     int end = 270 + (int)lroundf(frac * 360);
     arcDeg(r, 270, end > 360 ? end - 360 : end, col, w);
   }
 }
+// Photos are blended straight into the canvas pixels after the layer has been
+// drawn (no LVGL image decoder needed). The face queues one here; drawFrame
+// holds the shared_ptr until it has been copied, so the pixels can't be freed.
+static std::shared_ptr<const DriverPhoto> pendingPhoto;
+static int photoX = 0, photoY = 0;
+static void blitPhoto(lv_obj_t* cv, const DriverPhoto& p, int x0, int y0) {
+  lv_draw_buf_t* db = lv_canvas_get_draw_buf(cv);
+  uint8_t* base = (uint8_t*)db->data;
+  const uint32_t stride = db->header.stride;
+  const uint16_t* rgb = (const uint16_t*)p.px.data();
+  const uint8_t* alpha = p.px.data() + (size_t)p.w * p.h * 2;
+  for (int y = 0; y < p.h; y++) {
+    int sy = y0 + y;
+    if (sy < 0 || sy >= (int)db->header.h) continue;
+    uint16_t* row = (uint16_t*)(base + sy * stride);
+    for (int x = 0; x < p.w; x++) {
+      int sx = x0 + x;
+      uint8_t a = alpha[y * p.w + x];
+      if (!a || sx < 0 || sx >= (int)db->header.w) continue;
+      uint16_t s = rgb[y * p.w + x];
+      if (a == 255) { row[sx] = s; continue; }
+      uint16_t d = row[sx];
+      int r = (((s >> 11) & 31) * a + ((d >> 11) & 31) * (255 - a)) / 255;
+      int g = (((s >> 5) & 63) * a + ((d >> 5) & 63) * (255 - a)) / 255;
+      int b = ((s & 31) * a + (d & 31) * (255 - a)) / 255;
+      row[sx] = (uint16_t)((r << 11) | (g << 5) | b);
+    }
+  }
+}
+
 static int halfChord(int y) { int dy = y - 120; return (int)sqrtf((float)std::max(0, 120 * 120 - dy * dy)); }
 
 struct Run { std::string s; const lv_font_t* f; uint32_t col; int sp; };
@@ -349,16 +379,39 @@ static void faceMine(time_t, int64_t) {
   const DriverRow& lead = D->drivers[0];
   uint32_t tc = teamColour(d->teamId);
   ring(112, lead.points > 0 ? d->points / lead.points : 0, tc, 4);
+  std::string gap = d == &lead ? "+" + pts(d->points - D->drivers[1].points) + " AHEAD"
+                               : pts(lead.points - d->points) + " BEHIND";
+  int last = 0;
+  for (auto& r : D->lastResults) if (r.code == d->code) last = r.pos;
+
+  if (D->photo && D->photo->code == d->code) {
+    // photo layout: headshot in a team-colour ring, name, then position + points
+    const DriverPhoto& p = *D->photo;
+    const int cx = 120, cy = 64, r = p.w / 2;
+    dot(cx, cy, r + 1, tc, LV_OPA_30);
+    pendingPhoto = D->photo; photoX = cx - p.w / 2; photoY = cy - p.h / 2;
+    arcDeg(r + 1, 0, 360, tc, 3, cx, cy);
+    text(fit(utf8Upper(d->last), &f_c7_32, 184, 1), 120, 138, &f_c7_32, C::ink, CENTER, 1);
+    text(utf8Upper(d->teamName), 120, 155, &f_b7_11, tc, CENTER, 2);
+    // f_c7_50 has digits only, so the "P" comes from the 32 px font
+    std::string pn = fmt("%d", d->pos), pt = pts(d->points) + " PTS";
+    int wP = textW("P", &f_c7_32), wn = textW(pn.c_str(), &f_c7_50), wp = wP + 1 + wn;
+    int wr = std::max(textW(pt.c_str(), &f_b7_13, 1), textW(gap.c_str(), &f_b5_13, 1));
+    int x = 120 - (wp + 10 + wr) / 2;
+    text("P", x, 199, &f_c7_32, C::dim, LEFT);
+    text(pn, x + wP + 1, 199, &f_c7_50, C::ink, LEFT);
+    text(pt, x + wp + 10, 182, &f_b7_13, C::ink, LEFT, 1);
+    text(gap, x + wp + 10, 199, &f_b5_13, C::dim, LEFT, 1);
+    if (last) runs(216, {{"LAST RACE", &f_b6_9, C::dim, 2}, {fmt("P%d", last), &f_b7_10, last == 1 ? C::ball : C::ink, 1}}, 6);
+    return;
+  }
+
   text(utf8Upper(d->teamName), 120, 46, &f_b7_11, tc, CENTER, 2);
   text(utf8Upper(d->first), 120, 70, &f_b5_12, C::dim, CENTER, 2);
   text(fit(utf8Upper(d->last), &f_c7_32, 184, 1), 120, 99, &f_c7_32, C::ink, CENTER, 1);
   text(fmt("P%d", d->pos), 120, 158, &f_c7_64, C::ink);
   text("IN THE CHAMPIONSHIP", 120, 175, &f_b6_9, C::dim, CENTER, 2);
-  std::string gap = d == &lead ? "+" + pts(d->points - D->drivers[1].points) + " AHEAD"
-                               : pts(lead.points - d->points) + " BEHIND";
   runs(197, {{pts(d->points) + " PTS", &f_b7_13, C::ink, 1}, {DOT, &f_b5_13, C::dim, 0}, {gap, &f_b5_13, C::dim, 1}}, 7);
-  int last = 0;
-  for (auto& r : D->lastResults) if (r.code == d->code) last = r.pos;
   if (last) runs(214, {{"LAST RACE", &f_b6_9, C::dim, 2}, {fmt("P%d", last), &f_b7_10, last == 1 ? C::ball : C::ink, 1}}, 6);
 }
 
@@ -473,6 +526,7 @@ static void drawFrame() {
   }
   dataUnlock();
   lv_canvas_finish_layer(cv, &layer);
+  if (pendingPhoto) { blitPhoto(cv, *pendingPhoto, photoX, photoY); pendingPhoto.reset(); }
 }
 
 void uiBegin(AppData* data, UiState* state) { D = data; S = state; faceSince = millis(); }

@@ -1,5 +1,5 @@
 [Unit]
-Description=JM-01 pickleball schedule updater
+Description=JM-01 pickleball schedule and F1 driver photo updater
 Wants=network-online.target
 After=network-online.target
 
@@ -11,5 +11,8 @@ WorkingDirectory=/home/pi/jm01/scraper
 Environment=JM01_DEPLOY_KEY=/home/pi/.ssh/jm01_deploy
 # Call Python directly (no shell wrapper) so a line-ending issue can't break it.
 ExecStart=/usr/bin/python3 /home/pi/jm01/scraper/generate.py --publish
+# Driver photos, after the schedule. The leading "-" means a failure here (site
+# changed, venv missing) never marks the schedule run as failed.
+ExecStart=-/home/pi/jm01/scraper/.venv/bin/python /home/pi/jm01/scraper/driver_photos.py --publish
 StandardOutput=journal
 StandardError=journal

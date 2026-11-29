@@ -1,5 +1,7 @@
 // Data the faces show. Filled by the parsers in parse.cpp, no hardware code here.
 #pragma once
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include <ctime>
@@ -46,10 +48,22 @@ struct TeamRow {
 
 struct LastResult { std::string code; int pos = 0; };
 
+// His driver's photo, from drivers/v1/<CODE>.bin in the GitHub repo (made by
+// scraper/driver_photos.py). Pixels: w*h RGB565 (little-endian, the canvas's
+// own order) followed by w*h alpha bytes; already masked to a circle.
+struct DriverPhoto {
+  std::string code;
+  int w = 0, h = 0;
+  std::vector<uint8_t> px;
+};
+
 struct AppData {
   std::vector<PbEvent> events;  Seeds seeds;  bool scheduleOk = false;
   std::vector<Race> races;      bool racesOk = false;
   std::vector<DriverRow> drivers;
   std::vector<TeamRow> teams;   int standingsRound = 0;  bool standingsOk = false;
   std::vector<LastResult> lastResults;
+  // shared_ptr: the UI keeps its own reference while drawing, so a new photo
+  // arriving from the network task never frees pixels mid-frame
+  std::shared_ptr<const DriverPhoto> photo;
 };

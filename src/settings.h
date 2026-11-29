@@ -39,10 +39,11 @@ std::vector<DriverRow> sortByConstructor(std::vector<DriverRow> drivers,
 // The full settings page as a self-contained HTML document (inline CSS/JS, no
 // external assets, UTF-8). `drivers` is the current F1 field; when empty (first
 // setup, before any download) the driver control falls back to a text box.
-// `saved` shows a "saved" confirmation banner.
+// `saved` shows a "saved" confirmation banner. `photoBase` is the URL folder of
+// the driver photos (<photoBase><CODE>.png), loaded by the phone; "" = no photos.
 std::string renderSettingsPage(const Settings& s,
                                const std::vector<DriverRow>& drivers,
-                               bool saved);
+                               bool saved, const std::string& photoBase = "");
 
 // Validate and apply a submitted form onto `cur`, returning the new settings.
 // `field(name, out)` returns true and sets `out` when the field was submitted.

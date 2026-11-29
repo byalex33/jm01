@@ -2,6 +2,7 @@
 //  1. Runs the real parsers on saved Jolpica responses + an example schedule.json
 //  2. Renders every face with the real firmware drawing code (LVGL) to PPM images
 // Usage: jm01_native <dir with current*.json> <schedule.json> <out dir> [driver code, default VER]
+//                    [photo .bin from scraper/driver_photos.py, e.g. drivers/v1/HAM.bin]
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -86,6 +87,12 @@ int main(int argc, char** argv) {
 
   state.online = true;
   state.cfg.driver = argc > 4 ? argv[4] : "VER";
+  if (argc > 5) {   // the exact file the Pi publishes, checked by the same parser the device uses
+    std::string bin = slurp(argv[5]);
+    data.photo = parseDriverPhoto(state.cfg.driver, (const uint8_t*)bin.data(), bin.size());
+    printf("  photo %s: %s\n", argv[5], data.photo ? "ok" : "REJECTED");
+    if (!data.photo) ok = false;
+  }
   uiBegin(&data, &state);
   for (int i = 0; i < uiFaceCount(); i++) {
     uiSetFace(i);

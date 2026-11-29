@@ -1,0 +1,29 @@
+{
+ "source": "https://www.formula1.com/en/drivers",
+ "web": 96,
+ "device": 80,
+ "codes": [
+  "ALB",
+  "ALO",
+  "ANT",
+  "BEA",
+  "BOR",
+  "BOT",
+  "CAM",
+  "COL",
+  "GAS",
+  "HAD",
+  "HAM",
+  "HUL",
+  "LAW",
+  "LEC",
+  "LIN",
+  "NOR",
+  "PER",
+  "PIA",
+  "RUS",
+  "SAI",
+  "STR",
+  "VER"
+ ]
+}

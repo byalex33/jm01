@@ -1,3 +1,5 @@
-# The schedule path uses only the Python standard library (3.9+).
-# Seeds via Firecrawl also use stdlib urllib, so nothing is required here.
-# Pinned extras can be added later if a source needs them.
+# generate.py (the schedule) uses only the Python standard library (3.9+).
+# driver_photos.py (the F1 driver photos) needs these, in a venv on the Pi
+# (setup-pi.sh makes it at scraper/.venv). Scrapling needs Python 3.10+.
+scrapling[fetchers]==0.5.1
+pillow>=10

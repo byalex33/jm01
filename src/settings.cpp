@@ -98,21 +98,32 @@ static const char* TICK_SVG =
   "<span class='tick'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.8' "
   "stroke-linecap='round' stroke-linejoin='round'><path d='M20 6 9 17l-5-5'/></svg></span>";
 
-// One selectable driver: car number badge in the team colour, name, team.
+// One selectable driver: round photo (official F1 headshot, loaded by the
+// phone from GitHub) with the car number chip in the team colour, name, team.
+// No photo, or the phone is offline: the circle shows the three-letter code.
 // A radio button underneath, so the form still posts driver=<code>.
 static void driverRow(std::string& h, const std::string& code, int number,
                       const std::string& name, const std::string& team,
-                      uint32_t colour, bool selected) {
+                      uint32_t colour, bool selected, const std::string& photoBase) {
   int r = (colour >> 16) & 255, g = (colour >> 8) & 255, b = colour & 255;
-  bool light = (299 * r + 587 * g + 114 * b) / 1000 > 150;   // pick readable badge text
+  bool light = (299 * r + 587 * g + 114 * b) / 1000 > 150;   // pick readable chip text
   h += "<label class='drv'><input type='radio' name='driver' value='";
   esc(h, code);
   h += selected ? "' checked>" : "'>";
-  appendf(h, "<span class='row' style='--tc:#%06X;--tcb:rgba(%d,%d,%d,.15)'>"
-             "<span class='no' style='color:%s'>",
-          (unsigned)(colour & 0xFFFFFF), r, g, b, light ? "#0b0d10" : "#fff");
-  if (number > 0) appendf(h, "%d", number);
-  else esc(h, code);
+  appendf(h, "<span class='row' style='--tc:#%06X;--tcb:rgba(%d,%d,%d,.15);--tcp:rgba(%d,%d,%d,.28)'>"
+             "<span class='ph'>",
+          (unsigned)(colour & 0xFFFFFF), r, g, b, r, g, b);
+  if (!photoBase.empty()) {   // the code after it shows only if the photo fails
+    h += "<img alt='' loading='lazy' decoding='async' onerror='this.remove()' src='";
+    esc(h, photoBase);
+    esc(h, code);
+    h += ".png'>";
+  }
+  h += "<span class='cd'>";
+  esc(h, code);
+  h += "</span>";
+  if (number > 0)
+    appendf(h, "<span class='no' style='color:%s'>%d</span>", light ? "#0b0d10" : "#fff", number);
   h += "</span><span class='who'><b>";
   esc(h, name);
   h += "</b><em>";
@@ -125,7 +136,7 @@ static void driverRow(std::string& h, const std::string& code, int number,
 // ---------------------------------------------------------------------
 std::string renderSettingsPage(const Settings& s,
                                const std::vector<DriverRow>& drivers,
-                               bool saved) {
+                               bool saved, const std::string& photoBase) {
   std::string h;
   h.reserve(12288);
   h += "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
@@ -173,14 +184,22 @@ std::string renderSettingsPage(const Settings& s,
        ".drv input{position:absolute;opacity:0;width:0;height:0}"
        ".row{display:flex;align-items:center;gap:12px;padding:9px 12px 9px 9px;border-radius:13px;"
        "border:1px solid var(--line);background:#0e1116;transition:border-color .15s,background .15s}"
-       ".no{flex:0 0 auto;min-width:40px;height:36px;padding:0 7px;display:grid;place-items:center;"
-       "border-radius:9px;font-weight:800;font-size:15px;font-variant-numeric:tabular-nums;background:var(--tc)}"
+       ".ph{position:relative;flex:0 0 auto;width:46px;height:46px;border-radius:50%;"
+       "background:radial-gradient(circle at 50% 30%,var(--tcp),var(--tcb) 70%);"
+       "box-shadow:0 0 0 2px var(--tc) inset}"
+       ".ph img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}"
+       ".cd{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:12px;"
+       "letter-spacing:.5px;color:var(--tc)}.ph img+.cd{display:none}"
+       ".no{position:absolute;right:-6px;bottom:-3px;min-width:23px;height:18px;padding:0 5px;"
+       "display:grid;place-items:center;border-radius:6px;font-weight:800;font-size:11px;"
+       "font-variant-numeric:tabular-nums;background:var(--tc);box-shadow:0 0 0 2px #0e1116}"
        ".who{display:flex;flex-direction:column;line-height:1.25;min-width:0;flex:1}"
        ".who b{font-weight:600;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
        ".who em{font-style:normal;font-size:12.5px;font-weight:600;color:var(--tc)}"
        ".tick{flex:0 0 auto;opacity:0;color:var(--tc);transition:opacity .15s}"
        ".tick svg{width:20px;height:20px;display:block}"
        ".drv input:checked+.row{border-color:var(--tc);background:var(--tcb)}"
+       ".drv input:checked+.row .no{box-shadow:0 0 0 2px #15181e}"
        ".drv input:checked+.row .tick{opacity:1}"
        ".drv input:focus-visible+.row{box-shadow:0 0 0 3px rgba(245,211,64,.25)}"
        ".count{font-size:12px;color:var(--faint);margin:-6px 0 12px}"
@@ -253,10 +272,10 @@ std::string renderSettingsPage(const Settings& s,
     h += "<div class='drivers'>";
     // a saved driver who is no longer in the field stays selectable at the top
     if (!found && !s.driver.empty())
-      driverRow(h, s.driver, 0, s.driver, "Saved driver, not in the current field", 0x8B95A5, true);
+      driverRow(h, s.driver, 0, s.driver, "Saved driver, not in the current field", 0x8B95A5, true, "");
     for (const auto& d : drivers)
       driverRow(h, d.code, d.number, d.first + " " + d.last, d.teamName,
-                teamColour(d.teamId), d.code == s.driver);
+                teamColour(d.teamId), d.code == s.driver, photoBase);
     h += "</div>";
   }
   h += "</div>";

@@ -4,3 +4,6 @@
 *.sh       text eol=lf
 *.service  text eol=lf
 *.timer    text eol=lf
+# Driver photos made by scraper/driver_photos.py: raw pixels, never touch line endings.
+drivers/**/*.bin binary
+drivers/**/*.png binary

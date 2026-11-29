@@ -14,6 +14,9 @@
 #define GH_REPO           "jm01"
 #define GH_BRANCH         "main"
 #define SCHEDULE_URL      "https://raw.githubusercontent.com/" GH_OWNER "/" GH_REPO "/" GH_BRANCH "/schedule.json"
+// Driver photos the Pi scraper publishes (scraper/driver_photos.py): <CODE>.png
+// for the settings page, <CODE>.bin for the "His driver" face.
+#define PHOTO_BASE        "https://raw.githubusercontent.com/" GH_OWNER "/" GH_REPO "/" GH_BRANCH "/drivers/v1/"
 #define RELEASES_URL      "https://api.github.com/repos/" GH_OWNER "/" GH_REPO "/releases/latest"
 #define OTA_ASSET_NAME    "firmware.bin"
 

@@ -64,6 +64,18 @@ sudo cp scraper/deploy/jm01-schedule.timer /etc/systemd/system/jm01-schedule.tim
 sudo systemctl daemon-reload
 sudo systemctl enable --now jm01-schedule.timer
 
+say "Driver photos: Python venv with Scrapling + Pillow (optional)"
+# Everything here is allowed to fail: the schedule timer above already works,
+# and the service skips the photo step if the venv isn't there.
+setup_photos() {
+  python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "Python $(python3 -V 2>&1) is older than 3.10: no driver photos"; return 1; }
+  [ -x scraper/.venv/bin/python ] || python3 -m venv scraper/.venv || { echo "Install venv support first:  sudo apt install -y python3-venv  (then re-run)"; return 1; }
+  scraper/.venv/bin/pip install -q --upgrade pip || return 1
+  scraper/.venv/bin/pip install -q -r scraper/requirements.txt || { echo "pip install failed"; return 1; }
+  scraper/.venv/bin/python scraper/driver_photos.py --dry-run >/dev/null || { echo "test run failed; see: scraper/.venv/bin/python scraper/driver_photos.py --dry-run"; return 1; }
+}
+if setup_photos; then echo "photo scraper OK"; else echo "driver photos NOT set up (the schedule still updates)"; fi
+
 say "Done"
 systemctl list-timers jm01-schedule --no-pager || true
 echo

@@ -8,10 +8,11 @@ Pickleball and F1 desk display for James, running on the **Waveshare ESP32-S3-LC
 
 - **Seven faces, 8 seconds each by default:** Clock, Next event, Up next, F1 countdown, Drivers, Teams, His driver. He can hide any of them, or change the speed, on the settings page.
 - **First start:** shows the Wi-Fi setup face and opens a Wi-Fi network called **JM-01-SETUP**. Join it with a phone, tap **Configure WiFi** and pick the home Wi-Fi. Tap **Settings** on the same page to choose his driver (type a three-letter code such as VER, NOR, HAM until the display has F1 data, then it becomes a dropdown). It remembers both.
-- **Settings later:** on the same Wi-Fi, open **http://jm01.local** and tap **Settings**. The page lets him pick his driver from the full season grid (car numbers, in team colours), set day and night brightness, choose the night-mode hours, change the seconds per face, and turn individual faces on or off. Changes take effect straight away. Some Android phones don't support `.local` names; use the IP address from the router instead.
+- **Settings later:** on the same Wi-Fi, open **http://jm01.local** and tap **Settings**. The page lets him pick his driver from the full season grid (official F1 photos and car numbers, in team colours), set day and night brightness, choose the night-mode hours, change the seconds per face, and turn individual faces on or off. Changes take effect straight away. Some Android phones don't support `.local` names; use the IP address from the router instead.
 - **Data:**
   - F1 race times and standings come from the free [Jolpica F1 API](https://github.com/jolpica/jolpica-f1) every 3 hours.
   - Pickleball events and seeds come from `schedule.json` in your GitHub repo every hour.
+  - His driver's photo comes from `drivers/v1/` in your GitHub repo, as soon as he picks a driver and then daily. The Raspberry Pi scraper keeps those photos up to date (see `scraper/README.md`). With no photo, the His driver face uses its text-only layout.
 - **Updates itself:** it checks your GitHub releases a minute after starting and every night around 3 am, and installs anything newer.
   - A new version has to download data and keep running for 90 seconds. If it crashes, or hasn't done that within 10 minutes, the bootloader switches back to the previous version.
   - A version that was rolled back is never installed again. Publish a higher version number with the fix.
@@ -92,7 +93,8 @@ The events and seeds in the file now are **placeholders**. Replace them with the
 | `src/ui.cpp` | The faces (a port of the browser preview, same coordinates) |
 | `src/net.cpp` | Wi-Fi setup, settings page routing, downloads, updates, rollback |
 | `src/settings.cpp` | His runtime settings and the `jm01.local` settings web page (no hardware code, so it also builds in the PC check) |
-| `src/parse.cpp` | JSON to data (schedule, Jolpica) |
+| `src/parse.cpp` | JSON to data (schedule, Jolpica) and the driver photo file |
+| `drivers/v1/` | Official F1 driver photos for the settings page and the His driver face, made by `scraper/driver_photos.py` |
 | `src/display.cpp` | GC9A01 panel driver (LovyanGFX) and LVGL |
 | `src/ca_roots.h` | Root certificates for HTTPS (GitHub, Jolpica) |
 | `src/fonts/` | Barlow fonts converted for LVGL (`node tools/make_fonts.mjs` regenerates them) |
@@ -108,11 +110,11 @@ You need the MinGW compiler once. Then run `pio run` first so the libraries are 
 pio pkg install -g -t platformio/toolchain-gccmingw32
 bash test_native/build.sh .pio/libdeps/jm01/lvgl .pio/libdeps/jm01/ArduinoJson/src build_native
 export PATH=~/.platformio/packages/toolchain-gccmingw32/bin:$PATH
-mkdir -p renders && build_native/jm01_native.exe test_native/data schedule.json renders HAM
+mkdir -p renders && build_native/jm01_native.exe test_native/data schedule.json renders HAM drivers/v1/HAM.bin
 python test_native/sheet.py renders faces.png
 ```
 
-- The last argument of `jm01_native.exe` is the driver to show on the His driver face.
+- The fourth argument of `jm01_native.exe` is the driver to show on the His driver face. The optional fifth is that driver's photo file; leave it out to see the text-only layout.
 - To test with fresh data, save the four URLs from `F1_BASE` in `config.h` into `test_native/data/` under the same file names.
 
 ## Hardware notes

@@ -69,7 +69,7 @@ static void handleSettingsGet() {
   std::vector<DriverRow> drivers = sortByConstructor(D->drivers, D->teams);
   dataUnlock();
   bool saved = wm.server->hasArg("saved");
-  std::string html = renderSettingsPage(c, drivers, saved);
+  std::string html = renderSettingsPage(c, drivers, saved, PHOTO_BASE);
   wm.server->sendHeader("Cache-Control", "no-store");
   wm.server->send(200, "text/html; charset=utf-8", html.c_str());
 }
@@ -190,6 +190,45 @@ static bool fetchF1() {
   return ok;
 }
 
+// His driver's photo (drivers/v1/<CODE>.bin, ~19 KB). Optional: a failure only
+// means the face shows without a photo, so it never counts towards `healthy`.
+// Returns the HTTP code (200 = loaded), or -1 for a network/format error.
+static int fetchPhoto(const std::string& code) {
+  std::string url = std::string(PHOTO_BASE) + code + ".bin";
+  WiFiClientSecure client;
+  client.setCACert(CA_ROOTS);
+  HTTPClient http;
+  http.setTimeout(15000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(client, url.c_str())) return -1;
+  http.addHeader("User-Agent", DEVICE_NAME "/" FW_VERSION);
+  int status = http.GET();
+  int result = status == 200 ? -1 : status;
+  int len = http.getSize();
+  if (status == 200 && len > 12 && (size_t)len <= PHOTO_MAX_BYTES) {
+    std::vector<uint8_t> buf(len);
+    WiFiClient* s = http.getStreamPtr();
+    size_t got = 0;
+    uint32_t t0 = millis();
+    while (got < (size_t)len && http.connected() && millis() - t0 < 15000) {
+      size_t n = s->available() ? s->readBytes(buf.data() + got, len - got) : 0;
+      if (n) got += n; else delay(5);
+    }
+    auto photo = got == (size_t)len ? parseDriverPhoto(code, buf.data(), got) : nullptr;
+    if (photo) {
+      dataLock(); D->photo = photo; dataUnlock();
+      Serial.printf("[net] photo %s %dx%d\n", code.c_str(), photo->w, photo->h);
+      result = 200;
+    } else {
+      Serial.printf("[net] bad photo file for %s (%u of %d bytes)\n", code.c_str(), (unsigned)got, len);
+    }
+  } else {
+    Serial.printf("[net] photo %s: HTTP %d, %d bytes\n", code.c_str(), status, len);
+  }
+  http.end();
+  return result;
+}
+
 // ---------------------------------------------------------------------
 //  Over-the-air update from GitHub releases
 // ---------------------------------------------------------------------
@@ -246,6 +285,8 @@ static void otaCheck() {
 
 static void netTask(void*) {
   uint32_t nextSchedule = 0, nextF1 = 0, nextOta = millis() + 60000;   // first update check a minute after boot
+  uint32_t nextPhoto = 0;
+  std::string photoFor;          // driver the last photo attempt was for
   int lastOtaDay = -1;
   for (;;) {
     if (WiFi.status() == WL_CONNECTED) {
@@ -259,6 +300,15 @@ static void netTask(void*) {
         bool ok = fetchF1();
         nextF1 = t + (ok ? F1_REFRESH_MIN * 60000UL : 120000UL);
         if (ok) healthy = true;
+      }
+      // his driver's photo: at once when he picks someone new, then daily
+      // (a team change brings a new photo); no photo yet = try again later
+      dataLock(); std::string want = S->cfg.driver; dataUnlock();
+      if (want != photoFor || (int32_t)(t - nextPhoto) >= 0) {
+        if (want != photoFor) { dataLock(); D->photo.reset(); dataUnlock(); }
+        photoFor = want;
+        int r = repoConfigured() ? fetchPhoto(want) : 404;
+        nextPhoto = t + (r == 200 ? 24 * 3600000UL : r == 404 ? 6 * 3600000UL : 600000UL);
       }
       // update check: once a minute after boot, then daily at 03:xx UK time
       time_t now = time(nullptr); struct tm tm; localtime_r(&now, &tm);
