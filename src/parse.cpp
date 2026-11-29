@@ -134,6 +134,7 @@ bool parseDriverStandings(JsonVariantConst root, AppData& d) {
     dr.last = str(r["Driver"]["familyName"]);
     dr.code = str(r["Driver"]["code"]);
     if (dr.code.empty()) dr.code = utf8Upper(dr.last.substr(0, 3));
+    dr.number = atoi(str(r["Driver"]["permanentNumber"]).c_str());
     dr.teamId = str(r["Constructors"][0]["constructorId"]);
     dr.teamName = teamName(dr.teamId, str(r["Constructors"][0]["name"]));
     if (dr.pos == 0) dr.pos = (int)out.size() + 1;   // "positionText":"-" for some

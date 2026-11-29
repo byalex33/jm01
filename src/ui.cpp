@@ -321,7 +321,7 @@ static void faceDrivers(time_t, int64_t) {
   std::vector<TableRow> rows;
   for (size_t i = 0; i < 3 && i < D->drivers.size(); i++) {
     auto& d = D->drivers[i];
-    rows.push_back({d.last, utf8Upper(d.teamName), pts(d.points), teamColour(d.teamId), d.code == S->driver});
+    rows.push_back({d.last, utf8Upper(d.teamName), pts(d.points), teamColour(d.teamId), d.code == S->cfg.driver});
   }
   table("DRIVERS", rows, fmt("%s LEADS BY %s", D->drivers[0].code.c_str(), pts(D->drivers[0].points - D->drivers[1].points).c_str()));
 }
@@ -339,10 +339,10 @@ static void faceTeams(time_t, int64_t) {
 static void faceMine(time_t, int64_t) {
   if (!D->standingsOk || D->drivers.size() < 2) return waiting("YOUR DRIVER");
   const DriverRow* d = nullptr;
-  for (auto& r : D->drivers) if (r.code == S->driver) d = &r;
+  for (auto& r : D->drivers) if (r.code == S->cfg.driver) d = &r;
   if (!d) {
     text("DRIVER NOT FOUND", 120, 112, &f_b6_12, C::dim, CENTER, 2);
-    text(S->driver, 120, 140, &f_c7_32, C::ink, CENTER, 1);
+    text(S->cfg.driver, 120, 140, &f_c7_32, C::ink, CENTER, 1);
     text("CHANGE IT AT " MDNS_NAME ".LOCAL", 120, 164, &f_b6_9, C::faint, CENTER, 2);
     return;
   }
@@ -442,9 +442,18 @@ void uiDrawBoot(uint32_t e) {
 
 // =====================================================================
 typedef void (*FaceFn)(time_t, int64_t);
+// Same order as kFaceNames[] / the settings mask bits (see settings.cpp).
 static const FaceFn ROTATION[] = {faceClock, faceNext, faceList, faceF1, faceDrivers, faceTeams, faceMine};
 static const int N_FACES = sizeof(ROTATION) / sizeof(ROTATION[0]);
+static_assert(N_FACES == N_SETTABLE_FACES, "ROTATION[] and the settings face mask must match");
 static int face = 0;
+
+static bool faceOn(int i) { return (S->cfg.faceMask & (1u << i)) != 0; }
+// The next shown face after `from`, skipping ones James has switched off.
+static int nextShownFace(int from) {
+  for (int k = 1; k <= N_FACES; k++) { int i = (from + k) % N_FACES; if (faceOn(i)) return i; }
+  return from;   // mask is never 0, but don't spin if it somehow is
+}
 static uint32_t faceSince = 0, lastFrame = 0, fadeStart = 0;
 static Mode lastMode = Mode::Faces;
 
@@ -459,7 +468,7 @@ static void drawFrame() {
     case Mode::Updating: faceUpdate(now, ms); break;
     default:
       if (now < 1700000000) waiting(S->online ? "SETTING THE TIME" : "CONNECTING");   // clock not synced yet
-      else ROTATION[face](now, ms);
+      else { if (!faceOn(face)) face = nextShownFace(face); ROTATION[face](now, ms); }   // honour hidden faces at once
       break;
   }
   dataUnlock();
@@ -468,7 +477,7 @@ static void drawFrame() {
 
 void uiBegin(AppData* data, UiState* state) { D = data; S = state; faceSince = millis(); }
 
-void uiNextFace() { face = (face + 1) % N_FACES; faceSince = fadeStart = millis(); }
+void uiNextFace() { face = nextShownFace(face); faceSince = fadeStart = millis(); }
 void uiSetFace(int i) { face = i % N_FACES; faceSince = fadeStart = millis(); }
 int uiFaceCount() { return N_FACES; }
 
@@ -477,7 +486,7 @@ void uiRedrawNow() { drawFrame(); displayLoop(); }
 void uiLoop() {
   uint32_t t = millis();
   if (S->mode != lastMode) { lastMode = S->mode; fadeStart = t; }
-  if (S->mode == Mode::Faces && t - faceSince > FACE_SECONDS * 1000UL) uiNextFace();
+  if (S->mode == Mode::Faces && t - faceSince > (uint32_t)S->cfg.faceSeconds * 1000UL) uiNextFace();
   if (t - lastFrame >= 100) {
     lastFrame = t;
     // short fade-in after each face change

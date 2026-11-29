@@ -6,9 +6,9 @@ Pickleball and F1 desk display for James, running on the **Waveshare ESP32-S3-LC
 
 ## What it does
 
-- **Eight faces, 8 seconds each:** Clock, Next event, Up next, Top seeds, F1 countdown, Drivers, Teams, His driver.
-- **First start:** shows the Wi-Fi setup face and opens a Wi-Fi network called **JM-01-SETUP**. Join it with a phone, tap **Configure WiFi** and pick the home Wi-Fi. To choose his driver, tap **Setup** on the same page and type a three-letter code (for example VER, NOR, HAM). It remembers both.
-- **Settings later:** on the same Wi-Fi, open **http://jm01.local** and use *Setup* to change his driver. Some Android phones don't support `.local` names; use the IP address from the router instead.
+- **Seven faces, 8 seconds each by default:** Clock, Next event, Up next, F1 countdown, Drivers, Teams, His driver. He can hide any of them, or change the speed, on the settings page.
+- **First start:** shows the Wi-Fi setup face and opens a Wi-Fi network called **JM-01-SETUP**. Join it with a phone, tap **Configure WiFi** and pick the home Wi-Fi. Tap **Settings** on the same page to choose his driver (type a three-letter code such as VER, NOR, HAM until the display has F1 data, then it becomes a dropdown). It remembers both.
+- **Settings later:** on the same Wi-Fi, open **http://jm01.local** and tap **Settings**. The page lets him pick his driver from the full season grid (car numbers, in team colours), set day and night brightness, choose the night-mode hours, change the seconds per face, and turn individual faces on or off. Changes take effect straight away. Some Android phones don't support `.local` names; use the IP address from the router instead.
 - **Data:**
   - F1 race times and standings come from the free [Jolpica F1 API](https://github.com/jolpica/jolpica-f1) every 3 hours.
   - Pickleball events and seeds come from `schedule.json` in your GitHub repo every hour.
@@ -16,7 +16,7 @@ Pickleball and F1 desk display for James, running on the **Waveshare ESP32-S3-LC
   - A new version has to download data and keep running for 90 seconds. If it crashes, or hasn't done that within 10 minutes, the bootloader switches back to the previous version.
   - A version that was rolled back is never installed again. Publish a higher version number with the fix.
   - Rollback also happens if the update arrives while his internet is down for more than 10 minutes. The next nightly check won't retry that version, so publish the same build under a higher number.
-- **Night mode:** the screen dims from 23:00 to 07:00. Times are UK time and change automatically for summer time.
+- **Night mode:** the screen dims from 23:00 to 07:00 by default (adjustable on the settings page). Times are UK time and change automatically for summer time.
 
 ## 1. One-time setup
 
@@ -88,9 +88,10 @@ The events and seeds in the file now are **placeholders**. Replace them with the
 
 | Path | What |
 |---|---|
-| `include/config.h` | All settings: GitHub repo, pins, rotation, brightness, timings |
+| `include/config.h` | GitHub repo, pins, rotation, and the **default** brightness, timings and driver (James can change the last three at runtime from the settings page) |
 | `src/ui.cpp` | The faces (a port of the browser preview, same coordinates) |
-| `src/net.cpp` | Wi-Fi setup, settings page, downloads, updates, rollback |
+| `src/net.cpp` | Wi-Fi setup, settings page routing, downloads, updates, rollback |
+| `src/settings.cpp` | His runtime settings and the `jm01.local` settings web page (no hardware code, so it also builds in the PC check) |
 | `src/parse.cpp` | JSON to data (schedule, Jolpica) |
 | `src/display.cpp` | GC9A01 panel driver (LovyanGFX) and LVGL |
 | `src/ca_roots.h` | Root certificates for HTTPS (GitHub, Jolpica) |

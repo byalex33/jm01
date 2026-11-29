@@ -13,8 +13,8 @@ static void applyBrightness() {
   static int last = -1;
   time_t now = time(nullptr);
   struct tm t; localtime_r(&now, &t);
-  bool night = now > 1700000000 && (t.tm_hour >= NIGHT_START_HOUR || t.tm_hour < NIGHT_END_HOUR);
-  int v = night ? BRIGHTNESS_NIGHT : BRIGHTNESS_DAY;
+  bool night = now > 1700000000 && inNightWindow(t.tm_hour, state.cfg.nightStart, state.cfg.nightEnd);
+  int v = night ? state.cfg.brightNight : state.cfg.brightDay;
   if (v != last) { displayBrightness(v); last = v; }
 }
 
@@ -26,7 +26,7 @@ void setup() {
 
   displayBegin();
   uiBegin(&data, &state);
-  displayBrightness(BRIGHTNESS_DAY);
+  displayBrightness(state.cfg.brightDay);
 
   // startup splash (plays before netBegin, which can block during Wi-Fi connect)
   for (uint32_t t0 = millis();;) {

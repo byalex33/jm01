@@ -7,10 +7,12 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WiFiManager.h>
+#include <WebServer.h>
 #include <ArduinoJson.h>
 #include <esp_ota_ops.h>
 #include "config.h"
 #include "parse.h"
+#include "settings.h"
 #include "ca_roots.h"
 
 static AppData* D;
@@ -18,8 +20,6 @@ static UiState* S;
 static SemaphoreHandle_t lock;
 static Preferences prefs;
 static WiFiManager wm;
-static char driverBuf[8] = DEFAULT_DRIVER;
-static WiFiManagerParameter pDriver("driver", "His F1 driver (3-letter code, e.g. VER, NOR, HAM)", driverBuf, 4);
 
 static bool portalOpen = false, lanPortal = false, timeStarted = false;
 static uint32_t portalSince = 0;
@@ -34,17 +34,65 @@ void dataUnlock() { xSemaphoreGive(lock); }
 extern "C" bool verifyRollbackLater() { return true; }
 
 // ---------------------------------------------------------------------
-//  Settings (driver code)
+//  Settings: stored in NVS, edited from the web page at http://jm01.local
 // ---------------------------------------------------------------------
-static void saveParams() {
-  String v = pDriver.getValue();
-  v.trim(); v.toUpperCase();
-  if (v.length() >= 3) {
-    v = v.substring(0, 3);
-    prefs.putString("driver", v);
-    dataLock(); S->driver = v.c_str(); dataUnlock();
-    Serial.printf("[settings] driver = %s\n", v.c_str());
-  }
+static void loadSettings() {
+  Settings c;
+  c.driver      = prefs.getString("driver", DEFAULT_DRIVER).c_str();
+  c.brightDay   = prefs.getInt("brightDay",   BRIGHTNESS_DAY);
+  c.brightNight = prefs.getInt("brightNight", BRIGHTNESS_NIGHT);
+  c.nightStart  = prefs.getInt("nightStart",  NIGHT_START_HOUR);
+  c.nightEnd    = prefs.getInt("nightEnd",    NIGHT_END_HOUR);
+  c.faceSeconds = prefs.getInt("faceSeconds", FACE_SECONDS);
+  c.faceMask    = (uint8_t)prefs.getInt("faceMask", 0x7F);
+  dataLock(); S->cfg = c; dataUnlock();
+}
+
+static void saveSettings(const Settings& c) {
+  prefs.putString("driver", c.driver.c_str());
+  prefs.putInt("brightDay",   c.brightDay);
+  prefs.putInt("brightNight", c.brightNight);
+  prefs.putInt("nightStart",  c.nightStart);
+  prefs.putInt("nightEnd",    c.nightEnd);
+  prefs.putInt("faceSeconds", c.faceSeconds);
+  prefs.putInt("faceMask",    c.faceMask);
+  dataLock(); S->cfg = c; dataUnlock();
+  Serial.printf("[settings] driver=%s bright=%d/%d night=%02d-%02d sec=%d faces=0x%02X\n",
+                c.driver.c_str(), c.brightDay, c.brightNight, c.nightStart, c.nightEnd,
+                c.faceSeconds, c.faceMask);
+}
+
+// GET /settings - the page, with the current F1 field for the driver dropdown
+static void handleSettingsGet() {
+  dataLock();
+  Settings c = S->cfg;
+  std::vector<DriverRow> drivers = sortByConstructor(D->drivers, D->teams);
+  dataUnlock();
+  bool saved = wm.server->hasArg("saved");
+  std::string html = renderSettingsPage(c, drivers, saved);
+  wm.server->sendHeader("Cache-Control", "no-store");
+  wm.server->send(200, "text/html; charset=utf-8", html.c_str());
+}
+
+// POST /settings - validate, store, then redirect back to the page (PRG)
+static void handleSettingsPost() {
+  auto field = [](const char* name, std::string& out) -> bool {
+    if (!wm.server->hasArg(name)) return false;
+    out = wm.server->arg(name).c_str();
+    return true;
+  };
+  dataLock(); Settings cur = S->cfg; dataUnlock();
+  Settings next = parseSettingsForm(cur, field);
+  saveSettings(next);
+  wm.server->sendHeader("Location", "/settings?saved=1");
+  wm.server->send(303, "text/plain", "");
+}
+
+// registered on WiFiManager's own port-80 server, so the page works on both
+// the home network and the JM-01-SETUP network
+static void bindSettingsRoutes() {
+  wm.server->on("/settings", HTTP_GET,  handleSettingsGet);
+  wm.server->on("/settings", HTTP_POST, handleSettingsPost);
 }
 
 static void startPortal() {
@@ -231,10 +279,7 @@ void netBegin(AppData* data, UiState* state) {
   if (!lock) lock = xSemaphoreCreateMutex();
 
   prefs.begin("jm01", false);
-  String drv = prefs.getString("driver", DEFAULT_DRIVER);
-  strncpy(driverBuf, drv.c_str(), sizeof driverBuf - 1);
-  S->driver = drv.c_str();
-  pDriver.setValue(driverBuf, 4);
+  loadSettings();
 
   // was this boot the first run of a new over-the-air update?
   esp_ota_img_states_t st;
@@ -246,9 +291,9 @@ void netBegin(AppData* data, UiState* state) {
   WiFi.setHostname(MDNS_NAME);
   wm.setTitle(DEVICE_NAME);
   wm.setDarkMode(true);
-  wm.addParameter(&pDriver);
-  wm.setSaveParamsCallback(saveParams);
-  static std::vector<const char*> menu = {"wifi", "param", "info", "restart"};
+  wm.setWebServerCallback(bindSettingsRoutes);   // add /settings to WiFiManager's server
+  wm.setCustomMenuHTML("<form action='/settings' method='get'><button>Settings</button></form><br/>");
+  static std::vector<const char*> menu = {"custom", "wifi", "info", "restart"};
   wm.setMenu(menu);
   wm.setConnectTimeout(20);
   wm.setConfigPortalTimeout(WIFI_RETRY_PORTAL_MIN * 60);

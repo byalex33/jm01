@@ -3,12 +3,13 @@
 #include <cstdint>
 #include <string>
 #include "model.h"
+#include "settings.h"
 
 enum class Mode { Faces, Setup, Updating };
 
 struct UiState {
   Mode mode = Mode::Faces;
-  std::string driver = "VER";      // the driver James follows (3-letter code)
+  Settings cfg;                    // runtime settings (driver, brightness, faces...)
   // over-the-air update progress
   int otaPct = 0;
   int otaPhase = 0;                // 0 downloading, 1 installing, 2 restarting

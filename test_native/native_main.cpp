@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
   lv_canvas_set_buffer(canvas, pixels, 240, 240, LV_COLOR_FORMAT_RGB565);
 
   state.online = true;
-  state.driver = argc > 4 ? argv[4] : "VER";
+  state.cfg.driver = argc > 4 ? argv[4] : "VER";
   uiBegin(&data, &state);
   for (int i = 0; i < uiFaceCount(); i++) {
     uiSetFace(i);

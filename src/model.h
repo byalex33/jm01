@@ -33,6 +33,7 @@ struct Race {
 
 struct DriverRow {
   int pos = 0;
+  int number = 0;              // permanent car number (0 if unknown)
   std::string code, first, last, teamId, teamName;
   float points = 0;
 };
