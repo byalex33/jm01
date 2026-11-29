@@ -5,7 +5,7 @@
 
 // ---- Version. Bump this for every release you publish on GitHub. ----
 // The device updates itself when a GitHub release tag is newer than this.
-#define FW_VERSION        "1.0.0"
+#define FW_VERSION        "1.0.1"
 
 // ---- Your GitHub repository (fill these in) -------------------------
 // Create a PUBLIC repo, put schedule.json in it, and publish firmware
