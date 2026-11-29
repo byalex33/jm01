@@ -8,7 +8,13 @@ Pickleball and F1 desk display for James, running on the **Waveshare ESP32-S3-LC
 
 - **Seven faces, 8 seconds each by default:** Clock, Next event, Up next, F1 countdown, Drivers, Teams, His driver. He can hide any of them, or change the speed, on the settings page.
 - **First start:** shows the Wi-Fi setup face and opens a Wi-Fi network called **JM-01-SETUP**. Join it with a phone, tap **Configure WiFi** and pick the home Wi-Fi. Tap **Settings** on the same page to choose his driver (type a three-letter code such as VER, NOR, HAM until the display has F1 data, then it becomes a dropdown). It remembers both.
-- **Settings later:** on the same Wi-Fi, open **http://jm01.local** and tap **Settings**. The page lets him pick his driver from the full season grid (official F1 photos and car numbers, in team colours), set day and night brightness, choose the night-mode hours, change the seconds per face, and turn individual faces on or off. Changes take effect straight away. Some Android phones don't support `.local` names; use the IP address from the router instead.
+- **Settings later:** on the same Wi-Fi, open **http://jm01.local**. The home page shows his driver, the next race and pickleball event, and the device status, with buttons for Settings, Wi-Fi, Device info and Restart. The settings page lets him:
+  - pick his driver from the full season grid (official F1 photos and car numbers, in team colours);
+  - set day and night brightness and the night-mode hours;
+  - change the seconds per face and rotate the screen;
+  - turn faces on or off, each shown as a live picture of what's on the display right now.
+
+  Changes take effect straight away. Some Android phones don't support `.local` names; use the IP address from the router instead.
 - **Data:**
   - F1 race times and standings come from the free [Jolpica F1 API](https://github.com/jolpica/jolpica-f1) every 3 hours.
   - Pickleball events and seeds come from `schedule.json` in your GitHub repo every hour.
@@ -26,7 +32,7 @@ Pickleball and F1 desk display for James, running on the **Waveshare ESP32-S3-LC
 3. Edit `include/config.h`:
    - `GH_OWNER`: your GitHub username.
    - `GH_REPO`: change it if you named the repo something else.
-   - `LCD_ROTATION`: change it later only if the picture is upside down.
+   - `LCD_ROTATION`: the starting orientation. He can also rotate the screen from the settings page.
 
 > **Windows tip:** keep this project in a short path such as `C:\jm01`. LVGL has deep folders, and very long paths break the build.
 
@@ -48,7 +54,7 @@ Logs show what it downloaded, for example `[net] F1: 23 races, 22 drivers, 11 te
 
 Check these on the real board before it goes in the case:
 
-- **Rotation:** with the USB tab pointing down, the picture should be upright. If not, change `LCD_ROTATION` and flash again.
+- **Rotation:** with the USB tab pointing down, the picture should be upright. If not, change `LCD_ROTATION` and flash again (or turn it from the settings page).
 - **Colours:** red should look red. If colours are inverted, change `p.invert` in `src/display.cpp`.
 - **Text size and brightness:** check them at desk distance.
 
@@ -91,8 +97,9 @@ The events and seeds in the file now are **placeholders**. Replace them with the
 |---|---|
 | `include/config.h` | GitHub repo, pins, rotation, and the **default** brightness, timings and driver (James can change the last three at runtime from the settings page) |
 | `src/ui.cpp` | The faces (a port of the browser preview, same coordinates) |
-| `src/net.cpp` | Wi-Fi setup, settings page routing, downloads, updates, rollback |
+| `src/net.cpp` | Wi-Fi setup, web page routing (including the live face pictures at `/face.bmp?i=N`), downloads, updates, rollback |
 | `src/settings.cpp` | His runtime settings and the `jm01.local` settings web page (no hardware code, so it also builds in the PC check) |
+| `src/home.cpp` | The `jm01.local` home page, and the dark theme for the Wi-Fi setup and info pages |
 | `src/parse.cpp` | JSON to data (schedule, Jolpica) and the driver photo file |
 | `drivers/v1/` | Official F1 driver photos for the settings page and the His driver face, made by `scraper/driver_photos.py` |
 | `src/display.cpp` | GC9A01 panel driver (LovyanGFX) and LVGL |

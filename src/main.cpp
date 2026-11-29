@@ -1,6 +1,7 @@
 // JM-01: pickleball + F1 desk display for James.
 // Board: Waveshare ESP32-S3-LCD-1.28 (round GC9A01, 240 x 240).
 #include <Arduino.h>
+#include <Preferences.h>
 #include "config.h"
 #include "display.h"
 #include "ui.h"
@@ -18,6 +19,12 @@ static void applyBrightness() {
   if (v != last) { displayBrightness(v); last = v; }
 }
 
+// follows the settings page; also called before the splash so it's upright
+static void applyRotation(int q) {
+  static int last = -1;
+  if (q != last) { displayRotation(q); last = q; }
+}
+
 void setup() {
   Serial.begin(115200);
   Serial.printf("\n%s firmware %s\n", DEVICE_NAME, FW_VERSION);
@@ -25,6 +32,10 @@ void setup() {
   tzset();
 
   displayBegin();
+  {   // read the saved rotation now; netBegin (which loads the rest) runs after the splash
+    Preferences p;
+    if (p.begin("jm01", true)) { applyRotation(p.getInt("rotation", 0) & 3); p.end(); }
+  }
   uiBegin(&data, &state);
   displayBrightness(state.cfg.brightDay);
 
@@ -45,5 +56,6 @@ void loop() {
   uiLoop();
   displayLoop();
   applyBrightness();
+  applyRotation(state.cfg.rotation);
   delay(5);
 }

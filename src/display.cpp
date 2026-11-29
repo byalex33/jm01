@@ -99,3 +99,10 @@ void displayBegin() {
 void displayBrightness(uint8_t v) { lcd.setBrightness(v); }
 lv_obj_t* displayCanvas() { return canvas; }
 void displayLoop() { lv_timer_handler(); }
+
+// James can turn the picture from the settings page. The canvas is redrawn in
+// full every frame, so the next frame paints the whole panel the new way up.
+void displayRotation(int quarterTurns) {
+  lcd.setRotation((LCD_ROTATION + quarterTurns) & 3);
+  if (canvas) lv_obj_invalidate(canvas);
+}

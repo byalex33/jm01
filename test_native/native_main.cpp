@@ -23,6 +23,7 @@ static uint16_t* pixels;
 lv_obj_t* displayCanvas() { return canvas; }
 void displayLoop() {}
 void displayBrightness(uint8_t) {}
+void displayRotation(int) {}
 void displayBegin() {}
 void dataLock() {}
 void dataUnlock() {}

@@ -48,16 +48,31 @@ static void text(const std::string& s, int x, int y, const lv_font_t* f, uint32_
                  Align al = CENTER, int sp = 0, lv_opa_t opa = LV_OPA_COVER) {
   text(s.c_str(), x, y, f, col, al, sp, opa);
 }
-// shorten with an ellipsis so it fits in max px (UTF-8 aware)
-static std::string fit(std::string s, const lv_font_t* f, int max, int sp = 0) {
-  if (textW(s.c_str(), f, sp) <= max) return s;
-  while (!s.empty()) {
-    do { s.pop_back(); } while (!s.empty() && ((unsigned char)s.back() & 0xC0) == 0x80);
-    if (!s.empty() && ((unsigned char)s.back() & 0xC0) == 0xC0) s.pop_back();
-    while (!s.empty() && s.back() == ' ') s.pop_back();
-    if (textW((s + "\xE2\x80\xA6").c_str(), f, sp) <= max) break;
-  }
-  return s + "\xE2\x80\xA6";
+// Text wider than `max` px scrolls sideways inside a box `max` px wide (a
+// marquee) instead of being cut off: it holds still for a moment, slides left
+// until a second copy has come round to the start, then holds again.
+static uint32_t faceSince = 0;      // when the current face came up; scrolling restarts from here
+static bool scrolling = false;      // something scrolled this frame, so draw faster
+static const int SCROLL_GAP = 28, SCROLL_PX_S = 32, SCROLL_HOLD_MS = 1800;
+static void marquee(const std::string& s, int x, int y, const lv_font_t* f, uint32_t col, int max,
+                    Align al = CENTER, int sp = 0, lv_opa_t opa = LV_OPA_COVER) {
+  const int w = textW(s.c_str(), f, sp);
+  if (w <= max) return text(s, x, y, f, col, al, sp, opa);
+  scrolling = true;
+  const int x1 = al == CENTER ? x - max / 2 : al == LEFT ? x : x - max;
+  const int lap = w + SCROLL_GAP;
+  const uint32_t moveMs = (uint32_t)lap * 1000 / SCROLL_PX_S, t = (millis() - faceSince) % (SCROLL_HOLD_MS + moveMs);
+  const int off = t < SCROLL_HOLD_MS ? 0 : (int)((t - SCROLL_HOLD_MS) * SCROLL_PX_S / 1000);
+  const lv_area_t saved = L->_clip_area;
+  const int top = y - (f->line_height - f->base_line);
+  lv_area_t box = {x1, top - 2, x1 + max - 1, top + f->line_height + 2};
+  box.x1 = std::max(box.x1, saved.x1); box.y1 = std::max(box.y1, saved.y1);
+  box.x2 = std::min(box.x2, saved.x2); box.y2 = std::min(box.y2, saved.y2);
+  if (box.x1 > box.x2 || box.y1 > box.y2) return;
+  L->_clip_area = box;
+  text(s, x1 - off, y, f, col, LEFT, sp, opa);
+  if (off > lap - max) text(s, x1 - off + lap, y, f, col, LEFT, sp, opa);
+  L->_clip_area = saved;
 }
 static void rect(int x, int y, int w, int h, uint32_t col, int radius = 0, lv_opa_t opa = LV_OPA_COVER) {
   lv_draw_rect_dsc_t d;
@@ -126,12 +141,20 @@ static void blitPhoto(lv_obj_t* cv, const DriverPhoto& p, int x0, int y0) {
 
 static int halfChord(int y) { int dy = y - 120; return (int)sqrtf((float)std::max(0, 120 * 120 - dy * dy)); }
 
-struct Run { std::string s; const lv_font_t* f; uint32_t col; int sp; };
+// a row of differently styled pieces, centred; a piece with max > 0 scrolls if wider than that
+struct Run {
+  std::string s; const lv_font_t* f; uint32_t col; int sp; int max;
+  Run(std::string s, const lv_font_t* f, uint32_t col, int sp, int max = 0) : s(std::move(s)), f(f), col(col), sp(sp), max(max) {}
+  int width() const { int w = textW(s.c_str(), f, sp); return max > 0 && w > max ? max : w; }
+};
 static void runs(int y, std::initializer_list<Run> items, int gap = 6) {
   int total = 0, n = 0;
-  for (auto& r : items) { total += textW(r.s.c_str(), r.f, r.sp); n++; }
+  for (auto& r : items) { total += r.width(); n++; }
   int x = 120 - (total + gap * (n - 1)) / 2;
-  for (auto& r : items) { text(r.s, x, y, r.f, r.col, LEFT, r.sp); x += textW(r.s.c_str(), r.f, r.sp) + gap; }
+  for (auto& r : items) {
+    if (r.max > 0) marquee(r.s, x, y, r.f, r.col, r.max, LEFT, r.sp); else text(r.s, x, y, r.f, r.col, LEFT, r.sp);
+    x += r.width() + gap;
+  }
 }
 static void pill(int cx, int cy, const char* s, uint32_t col) {
   const int w = textW(s, &f_b7_11, 2) + 20, h = 20;
@@ -215,7 +238,7 @@ static void faceClock(time_t now, int64_t ms) {
     bool live = now >= e.start; int d = dayDiff(now, e.start);
     std::string tail = live ? "LIVE" : d <= 0 ? "TODAY" : d == 1 ? "TOMORROW" : fmt("%dD", d);
     runs(166, {{e.tour, &f_b7_12, tourCol(e.tour), 1},
-               {fit(utf8Upper(e.name), &f_b5_13, 104, 1), &f_b5_13, C::ink, 1},
+               {utf8Upper(e.name), &f_b5_13, C::ink, 1, 104},
                {tail, &f_b6_13, live ? C::live : C::dim, 1}}, 7);
   }
   F1Next n;
@@ -223,7 +246,7 @@ static void faceClock(time_t now, int64_t ms) {
     long diff = (long)(n.raceSession->start - now); bool live = now >= n.cur->start;
     std::string tail = live ? "LIVE" : diff >= 86400 ? fmt("%ldD %ldH", diff / 86400, diff % 86400 / 3600)
                                                      : fmt("%ldH %ldM", diff / 3600, diff % 3600 / 60);
-    runs(189, {{"F1", &f_b7_12, C::f1, 1}, {fit(n.race->shortName, &f_b5_13, 110, 1), &f_b5_13, C::ink, 1},
+    runs(189, {{"F1", &f_b7_12, C::f1, 1}, {n.race->shortName, &f_b5_13, C::ink, 1, 110},
                {tail, &f_b6_13, live ? C::live : C::dim, 1}}, 7);
   }
 }
@@ -245,7 +268,7 @@ static void faceNext(time_t now, int64_t ms) {
   const PbEvent& e = *ev[0]; uint32_t col = tourCol(e.tour);
   court(col);
   pill(120, 46, e.tour == "PPA" ? "PPA TOUR" : e.tour.c_str(), col);
-  text(fit(e.name, &f_c6_28, 170), 120, 88, &f_c6_28, C::ink);
+  marquee(e.name, 120, 88, &f_c6_28, C::ink, 170);
   if (now >= e.start) {
     int total = (int)lround(difftime(e.end, e.start) / 86400.0), day = (int)(difftime(now, e.start) / 86400) + 1;
     ring(114, (float)difftime(now, e.start) / (float)difftime(e.end, e.start), col, 4);
@@ -266,7 +289,7 @@ static void faceNext(time_t now, int64_t ms) {
       text(h == 1 ? "HOUR TO GO" : "HOURS TO GO", 120, 177, &f_b6_12, C::dim, CENTER, 2);
     }
   }
-  text(fit(utf8Upper(e.city), &f_b5_12, 160, 1), 120, 201, &f_b5_12, C::dim, CENTER, 1);
+  marquee(utf8Upper(e.city), 120, 201, &f_b5_12, C::dim, 160, CENTER, 1);
   text(dateRange(e.start, e.end), 120, 218, &f_b6_13, C::ink, CENTER, 1);
 }
 
@@ -288,8 +311,8 @@ static void faceList(time_t now, int64_t ms) {
     }
     rect(84, cy - 14, 3, 30, col);
     int right = 120 + halfChord(cy + 14) - 20, max = right - 96;
-    text(fit(e.name, &f_c6_20, max), 96, cy + 2, &f_c6_20, C::ink, LEFT);
-    text(fit(e.tour + "  " + DOT + "  " + utf8Upper(e.city), &f_b5_10, max, 1), 96, cy + 17, &f_b5_10, C::dim, LEFT, 1);
+    marquee(e.name, 96, cy + 2, &f_c6_20, C::ink, max, LEFT);
+    marquee(e.tour + "  " + DOT + "  " + utf8Upper(e.city), 96, cy + 17, &f_b5_10, C::dim, max, LEFT, 1);
     if (i < 2 && i + 1 < ev.size()) rect(44, cy + 25, 152, 1, C::faint);
   }
 }
@@ -305,7 +328,7 @@ static void faceF1(time_t now, int64_t ms) {
   bool live = now >= n.cur->start;
   ring(113, 1.0f - (float)difftime(n.raceSession->start, now) / (7 * 86400.0f), C::f1, 3);
   runs(48, {{"F1", &f_b7_13, C::f1, 2}, {DOT, &f_b6_12, C::dim, 0}, {fmt("ROUND %d", n.race->round), &f_b6_12, C::dim, 2}}, 6);
-  text(fit(n.race->shortName, &f_c7_32, 180, 1), 120, 86, &f_c7_32, C::ink, CENTER, 1);
+  marquee(n.race->shortName, 120, 86, &f_c7_32, C::ink, 180, CENTER, 1);
   text(utf8Upper(n.race->locality), 120, 105, &f_b5_11, C::dim, CENTER, 2);
   if (live) {
     text("LIVE", 120, 154, &f_c7_50, C::live, CENTER, 2, pulse(ms));
@@ -337,8 +360,8 @@ static void table(const char* title, const std::vector<TableRow>& rows, const st
     const TableRow& r = rows[i]; int cy = 78 + (int)i * 44;
     text(fmt("%d", (int)i + 1), 54, cy + 10, &f_c7_28, i == 0 ? C::ink : C::dim);
     rect(68, cy - 13, 3, 29, r.col);
-    text(fit(r.name, &f_c6_20, max), 78, cy + 2, &f_c6_20, r.me ? C::ball : C::ink, LEFT);
-    text(fit(r.sub, &f_b5_10, max, 1), 78, cy + 16, &f_b5_10, C::dim, LEFT, 1);
+    marquee(r.name, 78, cy + 2, &f_c6_20, r.me ? C::ball : C::ink, max, LEFT);
+    marquee(r.sub, 78, cy + 16, &f_b5_10, C::dim, max, LEFT, 1);
     text(r.pts, right, cy + 3, &f_c7_24, C::ink, RIGHT);
     text("PTS", right, cy + 15, &f_b6_9, C::dim, RIGHT, 1);
     if (i + 1 < rows.size()) rect(44, cy + 24, 152, 1, C::faint);
@@ -391,7 +414,7 @@ static void faceMine(time_t, int64_t) {
     dot(cx, cy, r + 1, tc, LV_OPA_30);
     pendingPhoto = D->photo; photoX = cx - p.w / 2; photoY = cy - p.h / 2;
     arcDeg(r + 1, 0, 360, tc, 3, cx, cy);
-    text(fit(utf8Upper(d->last), &f_c7_32, 184, 1), 120, 138, &f_c7_32, C::ink, CENTER, 1);
+    marquee(utf8Upper(d->last), 120, 138, &f_c7_32, C::ink, 184, CENTER, 1);
     text(utf8Upper(d->teamName), 120, 155, &f_b7_11, tc, CENTER, 2);
     // f_c7_50 has digits only, so the "P" comes from the 32 px font
     std::string pn = fmt("%d", d->pos), pt = pts(d->points) + " PTS";
@@ -408,7 +431,7 @@ static void faceMine(time_t, int64_t) {
 
   text(utf8Upper(d->teamName), 120, 46, &f_b7_11, tc, CENTER, 2);
   text(utf8Upper(d->first), 120, 70, &f_b5_12, C::dim, CENTER, 2);
-  text(fit(utf8Upper(d->last), &f_c7_32, 184, 1), 120, 99, &f_c7_32, C::ink, CENTER, 1);
+  marquee(utf8Upper(d->last), 120, 99, &f_c7_32, C::ink, 184, CENTER, 1);
   text(fmt("P%d", d->pos), 120, 158, &f_c7_64, C::ink);
   text("IN THE CHAMPIONSHIP", 120, 175, &f_b6_9, C::dim, CENTER, 2);
   runs(197, {{pts(d->points) + " PTS", &f_b7_13, C::ink, 1}, {DOT, &f_b5_13, C::dim, 0}, {gap, &f_b5_13, C::dim, 1}}, 7);
@@ -507,7 +530,7 @@ static int nextShownFace(int from) {
   for (int k = 1; k <= N_FACES; k++) { int i = (from + k) % N_FACES; if (faceOn(i)) return i; }
   return from;   // mask is never 0, but don't spin if it somehow is
 }
-static uint32_t faceSince = 0, lastFrame = 0, fadeStart = 0;
+static uint32_t lastFrame = 0, fadeStart = 0;
 static Mode lastMode = Mode::Faces;
 
 static void drawFrame() {
@@ -515,6 +538,7 @@ static void drawFrame() {
   lv_canvas_fill_bg(cv, lv_color_black(), LV_OPA_COVER);
   lv_canvas_init_layer(cv, &layer);
   int64_t ms = nowMs(); time_t now = (time_t)(ms / 1000);
+  scrolling = false;
   dataLock();
   switch (S->mode) {
     case Mode::Setup:    faceSetup(now, ms); break;
@@ -529,6 +553,26 @@ static void drawFrame() {
   if (pendingPhoto) { blitPhoto(cv, *pendingPhoto, photoX, photoY); pendingPhoto.reset(); }
 }
 
+static lv_obj_t* offCanvas = nullptr;   // hidden, so LVGL never puts it on screen
+bool uiRenderFace(int i, uint16_t* px) {
+  if (i < 0 || i >= N_FACES || !px) return false;
+  if (!offCanvas) {
+    offCanvas = lv_canvas_create(lv_screen_active());
+    lv_obj_add_flag(offCanvas, LV_OBJ_FLAG_HIDDEN);
+  }
+  lv_canvas_set_buffer(offCanvas, px, 240, 240, LV_COLOR_FORMAT_RGB565);
+  lv_canvas_fill_bg(offCanvas, lv_color_black(), LV_OPA_COVER);
+  lv_canvas_init_layer(offCanvas, &layer);
+  int64_t ms = nowMs(); time_t now = (time_t)(ms / 1000);
+  dataLock();
+  if (now < 1700000000) waiting(S->online ? "SETTING THE TIME" : "CONNECTING");
+  else ROTATION[i](now, ms);
+  dataUnlock();
+  lv_canvas_finish_layer(offCanvas, &layer);
+  if (pendingPhoto) { blitPhoto(offCanvas, *pendingPhoto, photoX, photoY); pendingPhoto.reset(); }
+  return true;
+}
+
 void uiBegin(AppData* data, UiState* state) { D = data; S = state; faceSince = millis(); }
 
 void uiNextFace() { face = nextShownFace(face); faceSince = fadeStart = millis(); }
@@ -539,9 +583,10 @@ void uiRedrawNow() { drawFrame(); displayLoop(); }
 
 void uiLoop() {
   uint32_t t = millis();
-  if (S->mode != lastMode) { lastMode = S->mode; fadeStart = t; }
+  if (S->mode != lastMode) { lastMode = S->mode; fadeStart = faceSince = t; }
   if (S->mode == Mode::Faces && t - faceSince > (uint32_t)S->cfg.faceSeconds * 1000UL) uiNextFace();
-  if (t - lastFrame >= 100) {
+  // ~30 fps while text is scrolling so it moves smoothly, otherwise 10 fps
+  if (t - lastFrame >= (scrolling ? 33u : 100u)) {
     lastFrame = t;
     // short fade-in after each face change
     uint32_t f = t - fadeStart;

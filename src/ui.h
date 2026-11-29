@@ -25,3 +25,6 @@ void uiSetFace(int i);               // used by the PC preview in test_native/
 int uiFaceCount();
 void uiDrawBoot(uint32_t elapsedMs); // one frame of the startup splash
 uint32_t uiBootMs();                 // total splash duration
+// Draw face i as it looks right now into px (240 x 240 RGB565, the canvas's own
+// byte order) without touching the screen. For the settings page previews.
+bool uiRenderFace(int i, uint16_t* px);

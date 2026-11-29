@@ -4,5 +4,6 @@
 
 void displayBegin();                 // panel, backlight, LVGL, canvas
 void displayBrightness(uint8_t v);   // 0-255
+void displayRotation(int quarterTurns);   // 0-3 clockwise from LCD_ROTATION
 lv_obj_t* displayCanvas();
 void displayLoop();                  // call often: runs LVGL

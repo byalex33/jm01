@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "web.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdarg>
@@ -37,7 +38,7 @@ bool inNightWindow(int hour, int start, int end) {
 // ---------------------------------------------------------------------
 //  HTML helpers
 // ---------------------------------------------------------------------
-static void esc(std::string& out, const std::string& in) {
+void webEsc(std::string& out, const std::string& in) {
   for (char c : in) {
     switch (c) {
       case '&': out += "&amp;";  break;
@@ -50,7 +51,7 @@ static void esc(std::string& out, const std::string& in) {
   }
 }
 
-static void appendf(std::string& out, const char* fmt, ...) {
+void webAppendf(std::string& out, const char* fmt, ...) {
   char buf[512];
   va_list ap; va_start(ap, fmt);
   vsnprintf(buf, sizeof buf, fmt, ap);
@@ -61,7 +62,7 @@ static void appendf(std::string& out, const char* fmt, ...) {
 static std::string hourOptions(int selected) {
   std::string o;
   for (int h = 0; h < 24; h++)
-    appendf(o, "<option value='%d'%s>%02d:00</option>", h, h == selected ? " selected" : "", h);
+    webAppendf(o, "<option value='%d'%s>%02d:00</option>", h, h == selected ? " selected" : "", h);
   return o;
 }
 
@@ -88,10 +89,48 @@ static void sect(std::string& h, const char* icon, const char* title) {
 static void slider(std::string& h, const char* name, const char* label,
                    int val, int lo, int hi, const char* unit) {
   int pct = hi > lo ? (val - lo) * 100 / (hi - lo) : 0;
-  appendf(h, "<div class='field'><div class='flabel'><span>%s</span>"
+  webAppendf(h, "<div class='field'><div class='flabel'><span>%s</span>"
              "<span class='val'><b class='v'>%d</b>%s</span></div>"
              "<input type='range' name='%s' min='%d' max='%d' value='%d' style='--p:%d%%'></div>",
           label, val, unit, name, lo, hi, val, pct);
+}
+
+// Shared look of the device's web pages (home and settings).
+static const char* BASE_CSS =
+  ":root{--bg:#0b0d10;--card:#15181e;--card2:#191d24;--ink:#eef1f6;--dim:#8b929e;"
+  "--faint:#5a616c;--line:#262b33;--acc:#f5d340;--acc-d:#f3c623;color-scheme:dark}"
+  "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}"
+  "body{margin:0;background:var(--bg);color:var(--ink);"
+  "font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
+  "-webkit-font-smoothing:antialiased}"
+  "body::before{content:'';position:fixed;inset:0 0 auto;height:320px;pointer-events:none;"
+  "background:radial-gradient(90% 100% at 50% -20%,rgba(245,211,64,.10),transparent 70%)}"
+  ".wrap{position:relative;max-width:480px;margin:0 auto;padding:22px 16px 10px}"
+  ".top{display:flex;align-items:center;gap:11px;margin:2px 0 4px}"
+  ".mark{font-weight:800;font-size:21px;letter-spacing:2px}"
+  ".mark i{color:var(--acc);font-style:normal}"
+  ".tag{font-size:10px;font-weight:800;letter-spacing:2px;color:var(--acc);"
+  "background:rgba(245,211,64,.12);border:1px solid rgba(245,211,64,.28);"
+  "padding:4px 9px;border-radius:999px}"
+  ".lead{color:var(--dim);font-size:13.5px;margin:0 0 20px}"
+  ".card{background:linear-gradient(180deg,var(--card2),var(--card));"
+  "border:1px solid var(--line);border-radius:18px;padding:17px 16px;margin:0 0 13px;"
+  "box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 10px 24px -14px rgba(0,0,0,.7)}"
+  ".sect{display:flex;align-items:center;gap:10px;margin:0 0 15px}"
+  ".ic{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;"
+  "color:var(--acc);background:rgba(245,211,64,.11);border:1px solid rgba(245,211,64,.16)}"
+  ".ic svg{width:17px;height:17px}"
+  "h2{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;"
+  "color:var(--dim);margin:0}";
+
+// <!doctype> .. <style> plus BASE_CSS; the caller adds its own CSS and "</style></head>".
+void webPageStart(std::string& h, const char* title) {
+  h += "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+       "<meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'>"
+       "<meta name='theme-color' content='#0b0d10'><title>";
+  h += title;
+  h += "</title><style>";
+  h += BASE_CSS;
 }
 
 static const char* TICK_SVG =
@@ -108,26 +147,26 @@ static void driverRow(std::string& h, const std::string& code, int number,
   int r = (colour >> 16) & 255, g = (colour >> 8) & 255, b = colour & 255;
   bool light = (299 * r + 587 * g + 114 * b) / 1000 > 150;   // pick readable chip text
   h += "<label class='drv'><input type='radio' name='driver' value='";
-  esc(h, code);
+  webEsc(h, code);
   h += selected ? "' checked>" : "'>";
-  appendf(h, "<span class='row' style='--tc:#%06X;--tcb:rgba(%d,%d,%d,.15);--tcp:rgba(%d,%d,%d,.28)'>"
+  webAppendf(h, "<span class='row' style='--tc:#%06X;--tcb:rgba(%d,%d,%d,.15);--tcp:rgba(%d,%d,%d,.28)'>"
              "<span class='ph'>",
           (unsigned)(colour & 0xFFFFFF), r, g, b, r, g, b);
   if (!photoBase.empty()) {   // the code after it shows only if the photo fails
     h += "<img alt='' loading='lazy' decoding='async' onerror='this.remove()' src='";
-    esc(h, photoBase);
-    esc(h, code);
+    webEsc(h, photoBase);
+    webEsc(h, code);
     h += ".png'>";
   }
   h += "<span class='cd'>";
-  esc(h, code);
+  webEsc(h, code);
   h += "</span>";
   if (number > 0)
-    appendf(h, "<span class='no' style='color:%s'>%d</span>", light ? "#0b0d10" : "#fff", number);
+    webAppendf(h, "<span class='no' style='color:%s'>%d</span>", light ? "#0b0d10" : "#fff", number);
   h += "</span><span class='who'><b>";
-  esc(h, name);
+  webEsc(h, name);
   h += "</b><em>";
-  esc(h, team);
+  webEsc(h, team);
   h += "</em></span>";
   h += TICK_SVG;
   h += "</span></label>";
@@ -136,39 +175,12 @@ static void driverRow(std::string& h, const std::string& code, int number,
 // ---------------------------------------------------------------------
 std::string renderSettingsPage(const Settings& s,
                                const std::vector<DriverRow>& drivers,
-                               bool saved, const std::string& photoBase) {
+                               bool saved, const std::string& photoBase,
+                               const std::string& faceImgFmt) {
   std::string h;
   h.reserve(12288);
-  h += "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-       "<meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'>"
-       "<meta name='theme-color' content='#0b0d10'>"
-       "<title>JM-01 settings</title><style>"
-       ":root{--bg:#0b0d10;--card:#15181e;--card2:#191d24;--ink:#eef1f6;--dim:#8b929e;"
-       "--faint:#5a616c;--line:#262b33;--acc:#f5d340;--acc-d:#f3c623;color-scheme:dark}"
-       "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}"
-       "body{margin:0;background:var(--bg);color:var(--ink);"
-       "font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
-       "-webkit-font-smoothing:antialiased}"
-       "body::before{content:'';position:fixed;inset:0 0 auto;height:320px;pointer-events:none;"
-       "background:radial-gradient(90% 100% at 50% -20%,rgba(245,211,64,.10),transparent 70%)}"
-       ".wrap{position:relative;max-width:480px;margin:0 auto;padding:22px 16px 10px}"
-       ".top{display:flex;align-items:center;gap:11px;margin:2px 0 4px}"
-       ".mark{font-weight:800;font-size:21px;letter-spacing:2px}"
-       ".mark i{color:var(--acc);font-style:normal}"
-       ".tag{font-size:10px;font-weight:800;letter-spacing:2px;color:var(--acc);"
-       "background:rgba(245,211,64,.12);border:1px solid rgba(245,211,64,.28);"
-       "padding:4px 9px;border-radius:999px}"
-       ".lead{color:var(--dim);font-size:13.5px;margin:0 0 20px}"
-       ".card{background:linear-gradient(180deg,var(--card2),var(--card));"
-       "border:1px solid var(--line);border-radius:18px;padding:17px 16px;margin:0 0 13px;"
-       "box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 10px 24px -14px rgba(0,0,0,.7)}"
-       ".sect{display:flex;align-items:center;gap:10px;margin:0 0 15px}"
-       ".ic{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;"
-       "color:var(--acc);background:rgba(245,211,64,.11);border:1px solid rgba(245,211,64,.16)}"
-       ".ic svg{width:17px;height:17px}"
-       "h2{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;"
-       "color:var(--dim);margin:0}"
-       ".sel{position:relative}"
+  webPageStart(h, "JM-01 settings");
+  h += ".sel{position:relative}"
        ".sel::after{content:'';position:absolute;right:15px;top:46%;width:8px;height:8px;"
        "border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);"
        "transform:translateY(-50%) rotate(45deg);pointer-events:none}"
@@ -230,6 +242,31 @@ std::string renderSettingsPage(const Settings& s,
        ".tog input:checked+.track::after{transform:translateX(19px)}"
        ".tog input:focus-visible+.track{box-shadow:0 0 0 3px rgba(245,211,64,.25)}"
        ".hint{color:var(--faint);font-size:12px;margin:11px 0 0}"
+       ".faces{display:grid;grid-template-columns:1fr 1fr;gap:10px}"
+       ".fc{display:block;cursor:pointer;padding:12px 10px 10px;border-radius:15px;border:1px solid var(--line);"
+       "background:#0e1116;transition:border-color .15s,background .15s}"
+       ".fc input{position:absolute;opacity:0;width:0;height:0}"
+       ".fimg{display:block;width:100%;max-width:150px;aspect-ratio:1;margin:0 auto 10px;border-radius:50%;"
+       "background:#000;box-shadow:0 0 0 3px #1d2129,0 8px 18px -8px rgba(0,0,0,.9);overflow:hidden;"
+       "transition:opacity .2s,filter .2s,box-shadow .2s}"
+       ".fimg img{display:block;width:100%;height:100%;border-radius:50%}"
+       ".fn{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:13.5px;font-weight:600}"
+       ".fn>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}"
+       ".fn .track{transform:scale(.8);transform-origin:right center}"
+       ".fc input:checked~.fimg{box-shadow:0 0 0 3px var(--acc),0 8px 18px -8px rgba(0,0,0,.9)}"
+       ".fc input:not(:checked)~.fimg{opacity:.35;filter:grayscale(1)}"
+       ".fc input:not(:checked)~.fn{color:var(--dim)}"
+       ".fc input:checked~.fn .track{background:var(--acc)}"
+       ".fc input:checked~.fn .track::after{transform:translateX(19px)}"
+       ".fc input:focus-visible~.fimg{outline:3px solid rgba(245,211,64,.4);outline-offset:3px}"
+       ".seg{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}"
+       ".seg label{cursor:pointer}.seg input{position:absolute;opacity:0;width:0;height:0}"
+       ".seg span{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0 9px;"
+       "border-radius:12px;border:1px solid #2c323c;background:#0e1116;color:var(--dim);"
+       "font-weight:700;font-size:13.5px;font-variant-numeric:tabular-nums;transition:all .15s}"
+       ".seg svg{width:18px;height:18px;transition:transform .2s}"
+       ".seg input:checked+span{color:var(--acc);border-color:var(--acc);background:rgba(245,211,64,.1)}"
+       ".seg input:focus-visible+span{box-shadow:0 0 0 3px rgba(245,211,64,.25)}"
        ".toast{display:flex;align-items:center;gap:9px;font-size:14px;color:#a8f0bd;"
        "background:linear-gradient(180deg,#133a22,#0f2c1a);border:1px solid #1f6b37;"
        "padding:12px 14px;border-radius:12px;margin:0 0 16px}"
@@ -261,14 +298,14 @@ std::string renderSettingsPage(const Settings& s,
   if (drivers.empty()) {
     h += "<input type='text' name='driver' maxlength='3' autocapitalize='characters' "
          "autocomplete='off' pattern='[A-Za-z]{3}' value='";
-    esc(h, s.driver);
+    webEsc(h, s.driver);
     h += "'>"
          "<p class='hint'>Three-letter code, e.g. VER, NOR, HAM. The full driver list "
          "appears here once the display has F1 data.</p>";
   } else {
     bool found = false;
     for (const auto& d : drivers) if (d.code == s.driver) found = true;
-    appendf(h, "<p class='count'>%u drivers this season</p>", (unsigned)drivers.size());
+    webAppendf(h, "<p class='count'>%u drivers this season</p>", (unsigned)drivers.size());
     h += "<div class='drivers'>";
     // a saved driver who is no longer in the field stays selectable at the top
     if (!found && !s.driver.empty())
@@ -303,18 +340,41 @@ std::string renderSettingsPage(const Settings& s,
   h += "<div class='card'>";
   sect(h, ICON_CLOCK, "Display");
   slider(h, "fs", "Seconds per face", s.faceSeconds, 3, 30, "s");
-  h += "</div>";
+  h += "<div class='field'><div class='flabel'><span>Screen rotation</span></div><div class='seg'>";
+  for (int q = 0; q < 4; q++)
+    webAppendf(h, "<label><input type='radio' name='rot' value='%d'%s>"
+               "<span><svg viewBox='0 0 24 24' style='transform:rotate(%ddeg)' fill='none' stroke='currentColor' "
+               "stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M12 19V5M6 11l6-6 6 6'/></svg>"
+               "%d&deg;</span></label>",
+            q, s.rotation == q ? " checked" : "", q * 90, q * 90);
+  h += "</div></div><p class='hint'>Turns the picture clockwise. Use it if the display sits sideways "
+       "or upside down on the desk.</p></div>";
 
   // ---- Faces ----
   h += "<div class='card'>";
   sect(h, ICON_GRID, "Faces to show");
-  for (int i = 0; i < N_SETTABLE_FACES; i++) {
-    appendf(h, "<label class='tog'><span>");
-    esc(h, kFaceNames[i]);
-    appendf(h, "</span><input type='checkbox' name='f%d'%s><span class='track'></span></label>",
-            i, (s.faceMask & (1u << i)) ? " checked" : "");
+  if (!faceImgFmt.empty()) {
+    // a live picture of each face, drawn by the display's own code
+    h += "<div class='faces'>";
+    for (int i = 0; i < N_SETTABLE_FACES; i++) {
+      webAppendf(h, "<label class='fc'><input type='checkbox' name='f%d'%s><span class='fimg'><img alt='' "
+                    "loading='lazy' decoding='async' src='", i, (s.faceMask & (1u << i)) ? " checked" : "");
+      webAppendf(h, faceImgFmt.c_str(), i);
+      h += "'></span><span class='fn'><span>";
+      webEsc(h, kFaceNames[i]);
+      h += "</span><span class='track'></span></span></label>";
+    }
+    h += "</div><p class='hint'>These are the faces on the display right now. "
+         "Tap one to show or hide it. At least one stays on.</p></div>";
+  } else {
+    for (int i = 0; i < N_SETTABLE_FACES; i++) {
+      webAppendf(h, "<label class='tog'><span>");
+      webEsc(h, kFaceNames[i]);
+      webAppendf(h, "</span><input type='checkbox' name='f%d'%s><span class='track'></span></label>",
+              i, (s.faceMask & (1u << i)) ? " checked" : "");
+    }
+    h += "<p class='hint'>At least one stays on.</p></div>";
   }
-  h += "<p class='hint'>At least one stays on.</p></div>";
 
   h += "<div class='savebar'><button class='save' type='submit'>Save</button></div></form>";
   h += "<a class='back' href='/'>Back to menu</a>";
@@ -365,6 +425,7 @@ Settings parseSettingsForm(const Settings& cur,
   num("ns", 0, 23,  s.nightStart);
   num("ne", 0, 23,  s.nightEnd);
   num("fs", 3, 30,  s.faceSeconds);
+  num("rot", 0, 3,  s.rotation);
 
   // Checkboxes only arrive when ticked; absent means off.
   uint8_t mask = 0;

@@ -3,6 +3,7 @@
 // also builds in the PC check (test_native).
 #pragma once
 #include <cstdint>
+#include <ctime>
 #include <functional>
 #include <string>
 #include <vector>
@@ -20,6 +21,8 @@ struct Settings {
   int  nightEnd    = 7;           // hour (0-23) it brightens again
   int  faceSeconds = 8;           // seconds each face shows
   uint8_t faceMask = 0x7F;        // which faces are shown (all 7 on)
+  int  rotation    = 0;           // screen turned clockwise in quarter turns
+                                  // (0-3) from LCD_ROTATION in config.h
 };
 
 // Human names for each face, same order as the mask bits / ROTATION[].
@@ -43,7 +46,10 @@ std::vector<DriverRow> sortByConstructor(std::vector<DriverRow> drivers,
 // the driver photos (<photoBase><CODE>.png), loaded by the phone; "" = no photos.
 std::string renderSettingsPage(const Settings& s,
                                const std::vector<DriverRow>& drivers,
-                               bool saved, const std::string& photoBase = "");
+                               bool saved, const std::string& photoBase = "",
+                               const std::string& faceImgFmt = "");
+// faceImgFmt: URL of a picture of face N with %d for N (e.g. "/face.bmp?i=%d");
+// when set, each face toggle shows what that face looks like right now.
 
 // Validate and apply a submitted form onto `cur`, returning the new settings.
 // `field(name, out)` returns true and sets `out` when the field was submitted.
@@ -51,3 +57,27 @@ std::string renderSettingsPage(const Settings& s,
 // current value, and the face mask is never allowed to turn every face off.
 Settings parseSettingsForm(const Settings& cur,
                            const std::function<bool(const char*, std::string&)>& field);
+
+// What the home page at http://jm01.local shows. Filled by net.cpp from the
+// live data; rendering is a pure function so the PC check can preview it.
+struct HomeInfo {
+  bool online = false;            // joined his home Wi-Fi (false = setup network)
+  std::string ssid, ip, fw;
+  int rssi = 0;                   // Wi-Fi signal, dBm
+  uint32_t uptimeS = 0;
+  time_t now = 0;
+  std::string driverCode;         // his saved choice, even before F1 data arrives
+  bool haveDriver = false;        // driver found in the standings
+  DriverRow driver;
+  float leaderPoints = 0, secondPoints = 0;
+  std::string raceName, raceWhere;   // next F1 race, "" = none known
+  time_t raceStart = 0;
+  std::string eventName, eventCity, eventTour;   // next/current pickleball event
+  time_t eventStart = 0, eventEnd = 0;           // end exclusive (UK midnight after)
+};
+
+std::string renderHomePage(const HomeInfo& i, const std::string& photoBase = "");
+
+// Extra <head> for WiFiManager's own pages (Wi-Fi setup, info): the same dark
+// theme and a bar linking back to the home page. Must outlive the portal.
+extern const char kWmHeadElement[];

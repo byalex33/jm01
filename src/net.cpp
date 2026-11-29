@@ -10,6 +10,7 @@
 #include <WebServer.h>
 #include <ArduinoJson.h>
 #include <esp_ota_ops.h>
+#include <esp_heap_caps.h>
 #include "config.h"
 #include "parse.h"
 #include "settings.h"
@@ -45,6 +46,7 @@ static void loadSettings() {
   c.nightEnd    = prefs.getInt("nightEnd",    NIGHT_END_HOUR);
   c.faceSeconds = prefs.getInt("faceSeconds", FACE_SECONDS);
   c.faceMask    = (uint8_t)prefs.getInt("faceMask", 0x7F);
+  c.rotation    = prefs.getInt("rotation", 0) & 3;
   dataLock(); S->cfg = c; dataUnlock();
 }
 
@@ -56,10 +58,11 @@ static void saveSettings(const Settings& c) {
   prefs.putInt("nightEnd",    c.nightEnd);
   prefs.putInt("faceSeconds", c.faceSeconds);
   prefs.putInt("faceMask",    c.faceMask);
+  prefs.putInt("rotation",    c.rotation);
   dataLock(); S->cfg = c; dataUnlock();
-  Serial.printf("[settings] driver=%s bright=%d/%d night=%02d-%02d sec=%d faces=0x%02X\n",
+  Serial.printf("[settings] driver=%s bright=%d/%d night=%02d-%02d sec=%d faces=0x%02X rot=%d\n",
                 c.driver.c_str(), c.brightDay, c.brightNight, c.nightStart, c.nightEnd,
-                c.faceSeconds, c.faceMask);
+                c.faceSeconds, c.faceMask, c.rotation * 90);
 }
 
 // GET /settings - the page, with the current F1 field for the driver dropdown
@@ -69,7 +72,61 @@ static void handleSettingsGet() {
   std::vector<DriverRow> drivers = sortByConstructor(D->drivers, D->teams);
   dataUnlock();
   bool saved = wm.server->hasArg("saved");
-  std::string html = renderSettingsPage(c, drivers, saved, PHOTO_BASE);
+  std::string html = renderSettingsPage(c, drivers, saved, PHOTO_BASE, "/face.bmp?i=%d");
+  wm.server->sendHeader("Cache-Control", "no-store");
+  wm.server->send(200, "text/html; charset=utf-8", html.c_str());
+}
+
+// GET /face.bmp?i=N - face N drawn right now by the display's own code, as a
+// 16-bit BMP (no encoder needed: the pixels go out as they are).
+static void handleFaceImage() {
+  static uint16_t* px = nullptr;                       // 115 KB in PSRAM, kept for next time
+  if (!px) px = (uint16_t*)heap_caps_malloc(240 * 240 * 2, MALLOC_CAP_SPIRAM);
+  int i = wm.server->hasArg("i") ? wm.server->arg("i").toInt() : -1;
+  if (!px || !uiRenderFace(i, px)) { wm.server->send(404, "text/plain", "no such face"); return; }
+  // BITMAPFILEHEADER + BITMAPINFOHEADER (BI_BITFIELDS, top-down rows) + RGB565 masks
+  uint8_t hd[66] = {0};
+  auto u16 = [&](int o, uint32_t v) { hd[o] = (uint8_t)v; hd[o + 1] = (uint8_t)(v >> 8); };
+  auto u32 = [&](int o, uint32_t v) { u16(o, v & 0xFFFF); u16(o + 2, v >> 16); };
+  const uint32_t bytes = 240 * 240 * 2;
+  hd[0] = 'B'; hd[1] = 'M'; u32(2, sizeof hd + bytes); u32(10, sizeof hd);
+  u32(14, 40); u32(18, 240); u32(22, (uint32_t)-240); u16(26, 1); u16(28, 16); u32(30, 3); u32(34, bytes);
+  u32(54, 0xF800); u32(58, 0x07E0); u32(62, 0x001F);
+  wm.server->sendHeader("Cache-Control", "no-store");
+  wm.server->setContentLength(sizeof hd + bytes);
+  wm.server->send(200, "image/bmp", "");
+  wm.server->sendContent((const char*)hd, sizeof hd);
+  for (uint32_t off = 0; off < bytes; off += 4800)
+    wm.server->sendContent((const char*)px + off, std::min<uint32_t>(4800, bytes - off));
+}
+
+// GET / - the home page (replaces WiFiManager's button menu)
+static void handleHome() {
+  HomeInfo i;
+  i.online = WiFi.status() == WL_CONNECTED;
+  i.ssid = WiFi.SSID().c_str();
+  i.rssi = WiFi.RSSI();
+  i.ip = (i.online ? WiFi.localIP() : WiFi.softAPIP()).toString().c_str();
+  i.fw = FW_VERSION;
+  i.uptimeS = millis() / 1000;
+  i.now = time(nullptr);
+  dataLock();
+  i.driverCode = S->cfg.driver;
+  for (auto& r : D->drivers) if (r.code == i.driverCode) { i.haveDriver = true; i.driver = r; }
+  if (D->drivers.size() > 1) { i.leaderPoints = D->drivers[0].points; i.secondPoints = D->drivers[1].points; }
+  if (i.now > 1700000000) {   // clock synced: work out what's next
+    for (auto& r : D->races)
+      if (!r.sessions.empty() && r.sessions.back().start + 3 * 3600 > i.now) {
+        i.raceName = r.shortName; i.raceWhere = r.locality; i.raceStart = r.sessions.back().start; break;
+      }
+    for (auto& e : D->events)
+      if (e.end > i.now) {
+        i.eventName = e.name; i.eventCity = e.city; i.eventTour = e.tour;
+        i.eventStart = e.start; i.eventEnd = e.end; break;
+      }
+  }
+  dataUnlock();
+  std::string html = renderHomePage(i, PHOTO_BASE);
   wm.server->sendHeader("Cache-Control", "no-store");
   wm.server->send(200, "text/html; charset=utf-8", html.c_str());
 }
@@ -91,7 +148,10 @@ static void handleSettingsPost() {
 // registered on WiFiManager's own port-80 server, so the page works on both
 // the home network and the JM-01-SETUP network
 static void bindSettingsRoutes() {
+  // registered before WiFiManager's own routes, so this "/" wins over its menu
+  wm.server->on("/",         HTTP_GET,  handleHome);
   wm.server->on("/settings", HTTP_GET,  handleSettingsGet);
+  wm.server->on("/face.bmp", HTTP_GET,  handleFaceImage);
   wm.server->on("/settings", HTTP_POST, handleSettingsPost);
 }
 
@@ -341,6 +401,7 @@ void netBegin(AppData* data, UiState* state) {
   WiFi.setHostname(MDNS_NAME);
   wm.setTitle(DEVICE_NAME);
   wm.setDarkMode(true);
+  wm.setCustomHeadElement(kWmHeadElement);       // our theme + a home link on its Wi-Fi/info pages
   wm.setWebServerCallback(bindSettingsRoutes);   // add /settings to WiFiManager's server
   wm.setCustomMenuHTML("<form action='/settings' method='get'><button>Settings</button></form><br/>");
   static std::vector<const char*> menu = {"custom", "wifi", "info", "restart"};
